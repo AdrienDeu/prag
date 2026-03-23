@@ -211,3 +211,4 @@ __marimo__/
 *.pdf
 prag/.env.example
 pyproject.toml
+.vscode/
