@@ -1,65 +1,80 @@
-# Cet outil simule une base de données relationnelle contenant des informations sur les clients et les produits d'une PME. Il permet à l'agent de répondre à des questions du type : «Quel est le solde du compte de Marie Dupont ?» ou «Combien coûte le produit X ?»
+"""Acces SQLite aux clients et produits d'une PME.
 
-CLIENTS = {
-    "C001": {
-        "nom": "Marie Dupont",
-        "email": "marie.dupont@email.fr",
-        "ville": "Paris",
-        "solde_compte": 15420.50,
-        "type_compte": "Premium",
-        "date_inscription": "2021-03-15",
-        "achats_total": 8750.00
-    },
-    "C002": { "nom": "Jean Martin",    "solde_compte": 3200.00,  "type_compte": "Standard" },
-    "C003": { "nom": "Sophie Bernard", "solde_compte": 28900.00, "type_compte": "VIP"      },
-    "C004": { "nom": "Lucas Petit",    "solde_compte": 750.00,   "type_compte": "Standard" }
-}
+La base est creee par `init_db.py` (fichier `database.db` a la racine de `prag/`).
+"""
 
-PRODUITS = {
-    "P001": { "nom": "Ordinateur portable Pro", "prix_ht": 899.00, "stock": 45  },
-    "P002": { "nom": "Souris ergonomique",       "prix_ht": 49.90,  "stock": 120 },
-    "P003": { "nom": "Bureau réglable",           "prix_ht": 350.00, "stock": 18  },
-    "P004": { "nom": "Casque audio sans fil",    "prix_ht": 129.00, "stock": 67  },
-    "P005": { "nom": "Écran 27 pouces 4K",       "prix_ht": 549.00, "stock": 30  }
-}
+import os
+import sqlite3
+
+DB_PATH = os.path.join(os.path.dirname(__file__), os.pardir, "database.db")
+
+
+def _connect() -> sqlite3.Connection:
+    conn = sqlite3.connect(DB_PATH)
+    conn.row_factory = sqlite3.Row
+    return conn
+
 
 def rechercher_client(query: str) -> str:
-    """Recherche un client par nom ou par identifiant."""
-    query = query.strip()
-    if query.upper() in CLIENTS:
-        client = CLIENTS[query.upper()]
-        return f"Client : {client['nom']} | Solde : {client['solde_compte']:.2f} € | Type de compte : {client['type_compte']}"
-    for cid, client in CLIENTS.items():
-        if query.lower() in client['nom'].lower():
-            return f"Client : {client['nom']} | Solde : {client['solde_compte']:.2f} € | Type de compte : {client['type_compte']}"
-    return f"Aucun client trouvé pour : '{query}'"
+    """Recherche un client par identifiant (ex: C001) ou par nom (recherche partielle)."""
+    query = query.strip().strip("'\"")
+    if not query:
+        return "Requete vide."
+    with _connect() as conn:
+        row = conn.execute(
+            "SELECT * FROM clients WHERE id = ? OR LOWER(nom) LIKE ? LIMIT 1",
+            (query.upper(), f"%{query.lower()}%"),
+        ).fetchone()
+    if row is None:
+        return f"Aucun client trouve pour : '{query}'"
+    return (
+        f"Client : {row['nom']} | Solde : {row['solde_compte']:.2f} € "
+        f"| Type de compte : {row['type_compte']}"
+    )
+
 
 def rechercher_produit(query: str) -> str:
-    """Recherche un produit par nom ou identifiant. Retourne prix HT, TVA, prix TTC, stock."""
-    query = query.strip()
-    if query.upper() in PRODUITS:
-        produit = PRODUITS[query.upper()]
-        tva = produit['prix_ht'] * 0.20
-        prix_ttc = produit['prix_ht'] + tva
-        return (f"Produit : {produit['nom']} | Prix HT : {produit['prix_ht']:.2f} € "
-                f"| TVA : {tva:.2f} € | Prix TTC : {prix_ttc:.2f} € | Stock : {produit['stock']}")
-    for pid, produit in PRODUITS.items():
-        if query.lower() in produit['nom'].lower():
-            tva = produit['prix_ht'] * 0.20
-            prix_ttc = produit['prix_ht'] + tva
-            return (f"Produit : {produit['nom']} | Prix HT : {produit['prix_ht']:.2f} € "
-                    f"| TVA : {tva:.2f} € | Prix TTC : {prix_ttc:.2f} € | Stock : {produit['stock']}")
-    return f"Aucun produit trouvé pour : '{query}'"
+    """Recherche un produit par identifiant ou par nom. Retourne prix HT, TVA, prix TTC, stock."""
+    query = query.strip().strip("'\"")
+    if not query:
+        return "Requete vide."
+    with _connect() as conn:
+        row = conn.execute(
+            "SELECT * FROM produits WHERE id = ? OR LOWER(nom) LIKE ? LIMIT 1",
+            (query.upper(), f"%{query.lower()}%"),
+        ).fetchone()
+    if row is None:
+        return f"Aucun produit trouve pour : '{query}'"
+    tva = row["prix_ht"] * row["taux_tva"] / 100
+    prix_ttc = row["prix_ht"] + tva
+    return (
+        f"Produit : {row['nom']} | Prix HT : {row['prix_ht']:.2f} € "
+        f"| TVA : {tva:.2f} € | Prix TTC : {prix_ttc:.2f} € "
+        f"| Stock : {row['stock']}"
+    )
+
 
 def lister_tous_les_clients(query: str = "") -> str:
-    """Retourne la liste complète de tous les clients."""
+    """Retourne la liste complete de tous les clients."""
+    with _connect() as conn:
+        rows = conn.execute(
+            "SELECT id, nom, type_compte, solde_compte FROM clients ORDER BY id"
+        ).fetchall()
+    if not rows:
+        return "Aucun client en base."
     result = "Liste des clients :\n"
-    for cid, client in CLIENTS.items():
-        result += f"  {cid} : {client['nom']} | {client['type_compte']} | Solde : {client['solde_compte']:.2f} €\n"
+    for r in rows:
+        result += (
+            f"  {r['id']} : {r['nom']} | {r['type_compte']} | Solde : {r['solde_compte']:.2f} €\n"
+        )
     return result
 
 
 if __name__ == "__main__":
+    if not os.path.exists(DB_PATH):
+        print(f"Base absente ({DB_PATH}). Lancez : python init_db.py")
+        raise SystemExit(1)
+
     print("=== Test rechercher_client ===")
     print(rechercher_client("Marie Dupont"))
     print(rechercher_client("C002"))
